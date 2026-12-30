@@ -27,6 +27,16 @@
     });
   });
 
+  ADC.askText = function (title, hint, value, multiline) {
+    return new Promise((res) => {
+      let out = null;
+      const field = h(multiline ? 'textarea' : 'input', { class: 'field', rows: multiline ? 4 : null, maxlength: multiline ? 400 : 60, placeholder: hint });
+      field.value = value || '';
+      ADC.dialog({ title, body: field, onClose: () => res(out), actions: [{ label: 'Annulla' }, { label: 'Salva', primary: true, onClick: () => { out = field.value.trim(); } }] });
+      setTimeout(() => { try { field.focus(); } catch (e) { /* non indispensabile */ } }, 60);
+    });
+  };
+
   /* Salvataggio di un file: nell'app pubblicata su Claude passa dal permesso "downloads", altrove scarica o condivide */
   ADC.embedded = !!(window.claude && window.claude.use);
   ADC.downloads = null;
@@ -116,22 +126,38 @@
   const sizeToV = (b, s) => Math.sqrt(clamp((s - b.min) / (b.max - b.min), 0, 1));
   const SYM = [['off', 'Simmetria: no'], ['v', 'Specchio ↔'], ['h', 'Specchio ↕'], ['quad', 'Quattro lati'], ['mandala', 'Mandala']];
 
-  let chipCanvas = null;
-  function refreshBrushChip() { if (chipCanvas) B.preview(B.byId(st.brushId), chipCanvas, st.color); }
+  let chipCanvas = null, fillChip = null;
+  function refreshBrushChip() {
+    if (chipCanvas) B.preview(B.byId(st.brushId), chipCanvas, st.color);
+    if (fillChip) ADC.Fills.preview(st.fillStyle, fillChip, st.color);
+  }
+  /* preferiti e usati di recente (pennelli e riempimenti) */
+  const toggleFav = (key, id) => { const l = st[key]; st[key] = l.includes(id) ? l.filter((x) => x !== id) : [id, ...l].slice(0, 12); ADC.saveState(); };
+  const pushRecent = (key, id, max) => { st[key] = [id, ...st[key].filter((x) => x !== id)].slice(0, max); };
+  const starBtn = (key, id, kind) => {
+    const fav = st[key].includes(id);
+    return h('button', { class: 'star' + (fav ? ' on' : ''), type: 'button', 'aria-label': fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti', 'aria-pressed': fav ? 'true' : 'false', html: I(fav ? 'starfill' : 'star'), onclick: () => { toggleFav(key, id); rebuildPanel(kind); } });
+  };
 
   function buildOptions() {
     const box = $('#options'), kids = [], hasReg = !!E.regions, tool = st.tool;
-    chipCanvas = null;
+    chipCanvas = null; fillChip = null;
     if (tool === 'fill') {
-      kids.push(seg([{ id: 'solid', label: 'Tinta unita' }, { id: 'linear', label: 'Sfumato' }, { id: 'radial', label: 'Raggiera' }], st.fillStyle, (v) => { st.fillStyle = v; ADC.saveState(); buildOptions(); }, 'Tipo di riempimento'));
+      const f = ADC.Fills.byId(st.fillStyle);
+      if (f.id !== st.fillStyle) st.fillStyle = f.id;
+      fillChip = h('canvas', { width: 76, height: 72 });
+      kids.push(h('button', { class: 'brush-chip fillc', type: 'button', 'data-panel': 'fills', 'aria-label': 'Scegli il riempimento', onclick: () => openPanel('fills', 'left', buildFillPanel) }, fillChip, h('span', null, h('small', null, 'Riempimento'), f.name)));
+      ADC.Fills.preview(f.id, fillChip, st.color);
       if (hasReg) kids.push(h('button', { class: 'chip' + (st.dragFill ? ' on' : ''), type: 'button', 'aria-pressed': st.dragFill ? 'true' : 'false', onclick: () => { st.dragFill = !st.dragFill; ADC.saveState(); buildOptions(); } }, 'Trascina per riempire'));
-      kids.push(h('span', { class: 'hint' }, hasReg ? 'Tocca una zona per colorarla.' : 'Tocca un’area chiusa per riempirla.'));
+      kids.push(h('span', { class: 'hint' }, UI.numbers && UI.numbers.length ? 'Scegli un numero qui sotto, poi tocca le zone con quel numero.' : hasReg ? 'Tocca una zona per colorarla.' : 'Tocca un’area chiusa per riempirla.'));
     } else if (tool === 'brush' || tool === 'eraser') {
-      const b = tool === 'eraser' ? B.eraser : B.byId(st.brushId), bs = B.settings(b);
+      const b = tool === 'eraser' ? B.currentEraser() : B.byId(st.brushId), bs = B.settings(b);
       if (tool === 'brush') {
         chipCanvas = h('canvas', { width: 152, height: 72 });
-        kids.push(h('button', { class: 'brush-chip', type: 'button', 'data-panel': 'brush', 'aria-label': 'Scegli il pennello', onclick: () => openPanel('brush', 'left', buildBrushPanel) }, chipCanvas, b.name));
+        kids.push(h('button', { class: 'brush-chip', type: 'button', 'data-panel': 'brush', 'aria-label': 'Scegli il pennello', onclick: () => openPanel('brush', 'left', buildBrushPanel) }, chipCanvas, h('span', null, h('small', null, 'Pennello'), b.name)));
         refreshBrushChip();
+      } else {
+        kids.push(seg([{ id: 'hard', label: 'Gomma netta' }, { id: 'soft', label: 'Gomma morbida' }], st.eraserSoft ? 'soft' : 'hard', (v) => { st.eraserSoft = v === 'soft'; ADC.saveState(); buildOptions(); }, 'Tipo di gomma'));
       }
       if (hasReg) {
         kids.push(seg([{ id: 'free', label: 'Libero', icon: 'free' }, { id: 'auto', label: 'Nei bordi', icon: 'inside' }, { id: 'zones', label: 'Zone scelte', icon: 'zones' }], st.confine, (v) => {
@@ -141,42 +167,58 @@
         if (st.confine === 'zones') kids.push(h('button', { class: 'chip', type: 'button', onclick: () => E.clearSelection() }, E.selection.size + (E.selection.size === 1 ? ' zona scelta' : ' zone scelte') + ' · Azzera'));
       }
       kids.push(slider('Dimensione', sizeToV(b, bs.size), (v) => vToSize(b, v) + ' px', (v) => { bs.size = vToSize(b, v); }));
-      if (tool === 'brush') kids.push(slider('Opacità', (bs.opacity - 0.05) / 0.95, (v) => Math.round((0.05 + v * 0.95) * 100) + '%', (v) => { bs.opacity = 0.05 + v * 0.95; }));
-      if (tool === 'brush') {
+      if (tool === 'brush') kids.push(slider(b.special === 'smudge' ? 'Forza' : 'Opacità', (bs.opacity - 0.05) / 0.95, (v) => Math.round((0.05 + v * 0.95) * 100) + '%', (v) => { bs.opacity = 0.05 + v * 0.95; }));
+      if (tool === 'brush' && b.special !== 'smudge') {
         const cur = SYM.find((s) => s[0] === st.symmetry) || SYM[0];
         kids.push(h('button', { class: 'chip' + (st.symmetry !== 'off' ? ' on' : ''), type: 'button', onclick: () => {
           st.symmetry = SYM[(SYM.indexOf(cur) + 1) % SYM.length][0]; E.setGuides(st.symmetry); buildOptions();
         } }, h('span', { html: I('sym') }), cur[1]));
       }
     } else if (tool === 'picker') {
-      kids.push(h('span', { class: 'hint' }, 'Tocca il disegno per prendere un colore già usato. Con il dito puoi anche tenere premuto in qualsiasi momento.'));
+      kids.push(h('span', { class: 'hint' }, 'Tocca e trascina sul disegno: la lente mostra il colore, quando alzi il dito lo prendi. Con il dito puoi anche tenere premuto in qualsiasi momento.'));
     } else {
-      kids.push(h('button', { class: 'chip', type: 'button', onclick: () => E.zoomBy(1.4) }, h('span', { html: I('plus') }), 'Ingrandisci'));
-      kids.push(h('button', { class: 'chip', type: 'button', onclick: () => E.zoomBy(1 / 1.4) }, h('span', { html: I('minus') }), 'Riduci'));
-      kids.push(h('button', { class: 'chip', type: 'button', onclick: () => E.fit() }, h('span', { html: I('fit') }), 'Tutto il foglio'));
-      kids.push(h('span', { class: 'hint' }, 'Trascina per spostare il foglio.'));
+      const btn = (icon, label, fn) => h('button', { class: 'chip', type: 'button', onclick: fn }, h('span', { html: I(icon) }), label);
+      kids.push(btn('minus', 'Riduci', () => E.zoomBy(1 / 1.4)), btn('plus', 'Ingrandisci', () => E.zoomBy(1.4)), btn('fit', 'Tutto il foglio', () => E.fit()),
+        h('div', { class: 'sep' }),
+        btn('rotl', 'Gira a sinistra', () => E.rotateBy(-15)), btn('rotr', 'Gira a destra', () => E.rotateBy(15)), btn('level', 'Raddrizza', () => E.straighten()),
+        h('span', { class: 'hint' }, 'Un dito sposta il foglio. Due dita lo ingrandiscono e lo girano.'));
     }
     box.replaceChildren(...kids);
   }
   UI.refreshOptions = buildOptions;
 
   /* ============ Colori ============ */
-  function palettes() {
-    const list = ADC.palettes.slice();
-    if (st.custom.length) list.push({ name: 'I miei colori', colors: st.custom });
-    return list;
-  }
+  UI.numbers = null;   // tavolozza numerata del «colora con i numeri»: [{ n, color, left }]
+  function palettes() { return ADC.palettes.concat(st.userPalettes.filter((p) => p.colors.length)); }
   const swatch = (c, onPick) => h('button', { class: 'sw' + (c === st.color ? ' on' : ''), type: 'button', style: { background: c }, 'aria-label': 'Colore ' + c, onclick: () => onPick(c) });
+  /* il più scuro possibile dello stesso colore: un marrone resta marrone, un grigio diventa nero */
+  function darkOf(hex) {
+    const [hh, ss] = ADC.rgbToHsv(...ADC.hexToRgb(hex));
+    return ss < 0.08 ? '#000000' : ADC.rgbToHex(...ADC.hsvToRgb(hh, Math.min(1, ss * 1.15 + 0.1), 0.12));
+  }
+  const toned = (base, t) => (t < 0 ? ADC.mixHex(base, '#ffffff', -t * 0.96) : t > 0 ? ADC.mixHex(base, darkOf(base), t * 0.95) : base);
 
   UI.setColor = function (hex, o) {
     o = o || {};
     st.color = String(hex).toLowerCase();
+    if (!o.keepTone) { st.toneBase = st.color; st.tone = 0; }
     if (o.light) { const now = $('#colorbar .now'); if (now) now.style.background = st.color; return; }
     if (!o.noRecent) st.recent = [st.color, ...st.recent.filter((c) => c !== st.color)].slice(0, 12);
     if (st.tool !== 'brush' && st.tool !== 'fill') { st.tool = lastPaint; buildRail(); buildOptions(); }
     buildColorbar(); refreshBrushChip();
+    if (ADC.Numeri && ADC.Numeri.active) ADC.Numeri.draw();
     ADC.saveState();
   };
+
+  /* cursore «chiaro ↔ scuro»: al centro il colore scelto, a sinistra quasi bianco, a destra il più scuro possibile */
+  function toneSlider() {
+    const base = st.toneBase || st.color;
+    const input = h('input', { type: 'range', class: 'tone', min: -100, max: 100, value: Math.round((st.tone || 0) * 100), 'aria-label': 'Più chiaro o più scuro' });
+    input.style.setProperty('--tone', `linear-gradient(90deg, #ffffff, ${base} 50%, ${darkOf(base)})`);
+    input.addEventListener('input', () => { st.tone = input.value / 100; UI.setColor(toned(base, st.tone), { light: true, keepTone: true }); });
+    input.addEventListener('change', () => { UI.setColor(st.color, { keepTone: true }); if (panelKind === 'color') rebuildPanel('color'); });
+    return input;
+  }
 
   function buildColorbar() {
     const bar = $('#colorbar'), pals = palettes();
@@ -186,24 +228,48 @@
     const pick = (c) => { UI.setColor(c); if (panelKind === 'color') rebuildPanel('color'); };
     const kids = [
       h('button', { class: 'now', type: 'button', 'data-panel': 'color', 'aria-label': 'Apri la scelta del colore', style: { background: st.color }, onclick: () => openPanel('color', 'left', buildColorPanel) }),
+      h('button', { class: 'chip make', type: 'button', 'data-panel': 'color', onclick: () => { st.colorTab = 'crea'; if (panelKind === 'color') rebuildPanel('color'); else openPanel('color', 'left', buildColorPanel); } }, h('span', { html: I('palette') }), 'Crea colore'),
+      h('label', { class: 'tonebox' }, h('span', null, 'Chiaro'), toneSlider(), h('span', null, 'Scuro')),
+      h('div', { class: 'sep' })
+    ];
+    if (UI.numbers && UI.numbers.length) {
+      /* nei disegni con i numeri la tavolozza numerata viene per prima, subito accanto al colore in uso */
+      kids.splice(1, 0, h('div', { class: 'swatches nums', 'aria-label': 'Colori numerati del disegno' }, UI.numbers.map((q) =>
+        h('button', { class: 'sw num' + (q.color === st.color ? ' on' : '') + (q.left ? '' : ' done'), type: 'button', style: { background: q.color, color: ADC.luma(q.color) > 0.6 ? '#111' : '#fff' }, 'aria-label': 'Colore numero ' + q.n, onclick: () => pick(q.color) }, String(q.n)))), h('div', { class: 'sep' }));
+    }
+    kids.push(
       h('div', { class: 'pal-nav' },
         h('button', { type: 'button', 'aria-label': 'Tavolozza precedente', html: I('back'), onclick: () => step(-1) }),
         h('div', { class: 'pal-name' }, pal.name),
         h('button', { type: 'button', 'aria-label': 'Tavolozza successiva', html: I('fwd'), onclick: () => step(1) })),
-      h('div', { class: 'swatches' }, pal.colors.map((c) => swatch(c, pick)))
-    ];
+      h('div', { class: 'swatches' }, pal.colors.map((c) => swatch(c, pick))));
     if (st.recent.length) kids.push(h('div', { class: 'sep' }), h('div', { class: 'swatches', 'aria-label': 'Usati di recente' }, st.recent.slice(0, 8).map((c) => swatch(c, pick))));
     bar.replaceChildren(...kids);
   }
+  UI.refreshColors = buildColorbar;
+
+  function saveToMine(c) {
+    const pal = st.userPalettes[0];
+    if (pal.colors.includes(c)) { ADC.toast('Questo colore è già in «' + pal.name + '».'); return; }
+    pal.colors = [c, ...pal.colors].slice(0, 48);
+    ADC.saveState(); buildColorbar();
+    ADC.toast('Colore salvato in «' + pal.name + '».');
+  }
 
   function buildColorPanel(p) {
+    p.classList.add('wide');
+    const tab = ['crea', 'schema', 'palette'].includes(st.colorTab) ? st.colorTab : 'crea';
+    p.append(head('Colori'), seg([{ id: 'crea', label: 'Crea colore' }, { id: 'schema', label: 'Schema' }, { id: 'palette', label: 'Le mie palette' }], tab, (v) => { st.colorTab = v; ADC.saveState(); rebuildPanel('color'); }, 'Sezione dei colori'));
+    const pick = (c) => { UI.setColor(c); rebuildPanel('color'); };
+    if (tab === 'schema') { buildSchema(p, pick); return; }
+    if (tab === 'palette') { buildMyPalettes(p, pick); return; }
+
     let [hh, ss, vv] = ADC.rgbToHsv(...ADC.hexToRgb(st.color));
     const cv = h('canvas', { width: 300, height: 170 }), mark = h('i');
     const sv = h('div', { class: 'sv' }, cv, mark);
     const hue = h('input', { type: 'range', class: 'hue', min: 0, max: 359, value: Math.round(hh), 'aria-label': 'Tinta' });
     const sw = h('span', { class: 'sw' });
     const hex = h('input', { type: 'text', id: 'hex-input', maxlength: 7, value: st.color, 'aria-label': 'Codice del colore', autocomplete: 'off', spellcheck: 'false' });
-    const tones = h('div', { class: 'swrow tones' });
     const drawSV = () => {
       const g = cv.getContext('2d'), W = cv.width, H = cv.height;
       g.fillStyle = `hsl(${hh},100%,50%)`; g.fillRect(0, 0, W, H);
@@ -218,13 +284,6 @@
       mark.style.left = ss * 100 + '%'; mark.style.top = (1 - vv) * 100 + '%';
       sw.style.background = c;
       if (!keepHex) hex.value = c;
-      tones.replaceChildren(...[0.8, 0.6, 0.4, 0.2].map((t) => ADC.mixHex(c, '#ffffff', t)).concat([c], [0.2, 0.4, 0.6, 0.8].map((t) => ADC.mixHex(c, '#000000', t)))
-        .map((tc) => h('button', { class: 'sw', type: 'button', style: { background: tc }, 'aria-label': 'Tonalità ' + tc, onclick: () => fromHex(tc, true) })));
-    };
-    const fromHex = (c, commit) => {
-      [hh, ss, vv] = ADC.rgbToHsv(...ADC.hexToRgb(c));
-      hue.value = Math.round(hh); drawSV(); paint();
-      if (commit) UI.setColor(c); else UI.setColor(c, { light: true });
     };
     const drag = (e) => {
       const r = sv.getBoundingClientRect();
@@ -233,41 +292,112 @@
     };
     sv.addEventListener('pointerdown', (e) => { sv.setPointerCapture(e.pointerId); drag(e); });
     sv.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType !== 'mouse') { if (sv.hasPointerCapture(e.pointerId)) drag(e); } });
-    sv.addEventListener('pointerup', () => UI.setColor(cur()));
+    sv.addEventListener('pointerup', () => { UI.setColor(cur()); rebuildPanel('color'); });
     hue.addEventListener('input', () => { hh = +hue.value; drawSV(); paint(); UI.setColor(cur(), { light: true }); });
-    hue.addEventListener('change', () => UI.setColor(cur()));
+    hue.addEventListener('change', () => { UI.setColor(cur()); rebuildPanel('color'); });
     hex.addEventListener('input', () => {
       const m = /^#?([0-9a-f]{6})$/i.exec(hex.value.trim());
       if (m) { const c = '#' + m[1].toLowerCase(); [hh, ss, vv] = ADC.rgbToHsv(...ADC.hexToRgb(c)); hue.value = Math.round(hh); drawSV(); paint(true); UI.setColor(c); }
     });
-    const inCustom = st.custom.includes(st.color);
-    const pick = (c) => fromHex(c, true);
+    const base = st.toneBase || st.color;
+    const tones = [-0.85, -0.65, -0.45, -0.22, 0, 0.25, 0.5, 0.75, 1].map((t) => toned(base, t));
     p.append(
-      head('Colore'), sv, hue,
-      h('div', { class: 'hexrow' }, sw, hex,
-        h('button', { class: 'btn small', type: 'button', onclick: () => {
-          const c = cur();
-          if (st.custom.includes(c)) st.custom = st.custom.filter((x) => x !== c);
-          else st.custom = [c, ...st.custom].slice(0, 24);
-          UI.setColor(c); rebuildPanel('color');
-        } }, inCustom ? 'Togli dai miei' : 'Aggiungi ai miei')),
-      h('h4', null, 'Più chiaro · più scuro'), tones
+      h('p', { class: 'hint small' }, 'Muovi il dito nel riquadro per scegliere quanto è vivo e quanto è luminoso, e sulla striscia per cambiare tinta.'),
+      sv, hue,
+      h('h4', null, 'Più chiaro · più scuro'),
+      h('label', { class: 'tonebox big' }, h('span', null, 'Bianco'), toneSlider(), h('span', null, 'Scuro')),
+      h('div', { class: 'swrow tones' }, tones.map((tc) => h('button', { class: 'sw' + (tc === st.color ? ' on' : ''), type: 'button', style: { background: tc }, 'aria-label': 'Tonalità ' + tc, onclick: () => { UI.setColor(tc, { keepTone: true }); rebuildPanel('color'); } }))),
+      h('div', { class: 'hexrow' }, sw, hex, h('button', { class: 'btn small primary', type: 'button', onclick: () => saveToMine(cur()) }, h('span', { html: I('plus') }), 'Salva nei miei colori'))
     );
-    if (st.custom.length) p.append(h('h4', null, 'I miei colori'), h('div', { class: 'swrow' }, st.custom.map((c) => swatch(c, pick))));
     if (st.recent.length) p.append(h('h4', null, 'Usati di recente'), h('div', { class: 'swrow' }, st.recent.map((c) => swatch(c, pick))));
-    p.append(h('h4', null, 'Tavolozze'), h('div', { class: 'pal-list' }, ADC.palettes.map((pal, i) =>
-      h('div', { class: 'pal' + (i === st.paletteIdx ? ' on' : '') }, h('span', null, pal.name), h('div', { class: 'swrow' }, pal.colors.map((c) => swatch(c, (cc) => { st.paletteIdx = i; pick(cc); rebuildPanel('color'); })))))));
     drawSV(); paint();
   }
 
+  /* schema: tutti i colori in un colpo d'occhio */
+  function buildSchema(p, pick) {
+    const rows = [['#ffffff', 0.86], ['#ffffff', 0.66], ['#ffffff', 0.44], ['#ffffff', 0.22], [null, 0], ['#000000', 0.2], ['#000000', 0.4], ['#000000', 0.58], ['#000000', 0.74]];
+    const cells = [];
+    for (const [to, t] of rows) for (let i = 0; i < 12; i++) { const pure = ADC.rgbToHex(...ADC.hsvToRgb(i * 30, 1, 1)); cells.push(to ? ADC.mixHex(pure, to, t) : pure); }
+    const grays = []; for (let i = 0; i < 12; i++) grays.push(ADC.mixHex('#ffffff', '#000000', i / 11));
+    const named = (name) => (ADC.palettes.find((x) => x.name === name) || { colors: [] }).colors;
+    const cell = (c) => h('button', { class: 'cell' + (c === st.color ? ' on' : ''), type: 'button', style: { background: c }, 'aria-label': 'Colore ' + c, onclick: () => pick(c) });
+    p.append(
+      h('p', { class: 'hint small' }, 'Tutti i colori insieme: in alto i più chiari, in basso i più scuri. Tocca quello che vuoi.'),
+      h('div', { class: 'schema' }, cells.map(cell)),
+      h('h4', null, 'Dal bianco al nero'), h('div', { class: 'schema' }, grays.map(cell)),
+      h('h4', null, 'Terre, pelle e capelli'), h('div', { class: 'schema' }, named('Terra Santa').concat(named('Carnagione e capelli')).map(cell)));
+  }
+
+  /* le palette dell'utente */
+  let palEdit = -1;
+  function buildMyPalettes(p, pick) {
+    p.append(h('p', { class: 'hint small' }, 'Qui tieni i tuoi colori, in palette con il nome che vuoi. Le ritrovi nella barra dei colori, scorrendo le tavolozze.'));
+    st.userPalettes.forEach((pal, i) => {
+      const editing = palEdit === i;
+      const use = () => { const idx = palettes().indexOf(pal); if (idx < 0) { ADC.toast('Aggiungi prima un colore a questa palette.'); return; } st.paletteIdx = idx; ADC.saveState(); buildColorbar(); ADC.toast('«' + pal.name + '» è nella barra dei colori.'); };
+      p.append(h('div', { class: 'mypal' },
+        h('div', { class: 'mypal-head' }, h('b', null, pal.name), h('span', null, pal.colors.length === 1 ? '1 colore' : pal.colors.length + ' colori')),
+        h('div', { class: 'swrow' },
+          pal.colors.map((c) => editing
+            ? h('button', { class: 'sw del', type: 'button', style: { background: c }, 'aria-label': 'Togli il colore ' + c, html: I('close'), onclick: () => { pal.colors = pal.colors.filter((x) => x !== c); ADC.saveState(); buildColorbar(); rebuildPanel('color'); } })
+            : swatch(c, pick)),
+          h('button', { class: 'sw add', type: 'button', 'aria-label': 'Aggiungi il colore che stai usando', html: I('plus'), onclick: () => {
+            if (pal.colors.includes(st.color)) { ADC.toast('Questo colore c’è già.'); return; }
+            pal.colors = pal.colors.concat([st.color]).slice(-48); ADC.saveState(); buildColorbar(); rebuildPanel('color');
+          } })),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn small', type: 'button', onclick: use }, 'Usa nella barra'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => { palEdit = editing ? -1 : i; rebuildPanel('color'); } }, editing ? 'Fatto' : 'Togli colori'),
+          h('button', { class: 'btn small', type: 'button', onclick: async () => { const t = await ADC.askText('Nome della palette', 'Per esempio: Tramonto', pal.name, false); if (t) { pal.name = t; ADC.saveState(); buildColorbar(); rebuildPanel('color'); } } }, 'Rinomina'),
+          st.userPalettes.length > 1 ? h('button', { class: 'btn small', type: 'button', onclick: async () => {
+            if (await ADC.confirm('Eliminare la palette?', '«' + pal.name + '» e i suoi colori verranno cancellati.', 'Elimina', true)) { st.userPalettes.splice(i, 1); palEdit = -1; st.paletteIdx = 0; ADC.saveState(); buildColorbar(); rebuildPanel('color'); }
+          } }, 'Elimina') : null)));
+    });
+    p.append(
+      h('button', { class: 'btn primary', type: 'button', style: { marginTop: '10px' }, onclick: async () => {
+        const t = await ADC.askText('Nuova palette', 'Che nome le dai? Per esempio: Natale', '', false);
+        if (!t) return;
+        st.userPalettes.push({ name: t, colors: [st.color] }); ADC.saveState(); buildColorbar(); rebuildPanel('color');
+      } }, h('span', { html: I('plus') }), 'Nuova palette'),
+      h('h4', null, 'Tavolozze pronte'),
+      h('div', { class: 'pal-list' }, ADC.palettes.map((pal, i) =>
+        h('div', { class: 'pal' + (i === st.paletteIdx ? ' on' : '') }, h('span', null, pal.name), h('div', { class: 'swrow' }, pal.colors.map((c) => swatch(c, (cc) => { st.paletteIdx = i; pick(cc); })))))));
+  }
+
   /* ============ Pennelli ============ */
+  function brushCard(b) {
+    const cv = h('canvas', { width: 300, height: 108 });
+    B.preview(b, cv, st.color);
+    return h('div', { class: 'brush-card' + (b.id === st.brushId ? ' on' : '') },
+      h('button', { class: 'pick', type: 'button', onclick: () => { st.brushId = b.id; st.tool = 'brush'; lastPaint = 'brush'; pushRecent('recentBrushes', b.id, 4); closePanel(); buildRail(); buildOptions(); ADC.saveState(); } },
+        cv, h('b', null, b.name), h('small', null, b.hint)),
+      starBtn('favBrushes', b.id, 'brush'));
+  }
   function buildBrushPanel(p) {
-    p.append(head('Pennelli'), h('div', { class: 'brushes' }, B.list.map((b) => {
-      const cv = h('canvas', { width: 300, height: 108 });
-      B.preview(b, cv, st.color);
-      return h('button', { class: 'brush-card' + (b.id === st.brushId ? ' on' : ''), type: 'button', onclick: () => { st.brushId = b.id; st.tool = 'brush'; lastPaint = 'brush'; closePanel(); buildRail(); buildOptions(); ADC.saveState(); } },
-        cv, h('b', null, b.name), h('small', null, b.hint));
-    })));
+    p.classList.add('wide');
+    const sect = (title, list) => (list.length ? [h('h4', null, title), h('div', { class: 'brushes' }, list.map(brushCard))] : []);
+    const byIds = (arr) => arr.map((id) => B.list.find((b) => b.id === id)).filter(Boolean);
+    p.append(head('Pennelli'), h('p', { class: 'hint small' }, 'Tocca la stella per tenere un pennello tra i preferiti.'),
+      ...sect('Preferiti', byIds(st.favBrushes)), ...sect('Usati di recente', byIds(st.recentBrushes)),
+      ...B.groups.flatMap(([gid, name]) => sect(name, B.list.filter((b) => b.group === gid))));
+  }
+
+  /* ============ Riempimenti: tinte, motivi, texture ============ */
+  function fillCard(f) {
+    const cv = h('canvas', { width: 120, height: 96 });
+    ADC.Fills.preview(f.id, cv, st.color);
+    return h('div', { class: 'fill-card' + (f.id === st.fillStyle ? ' on' : '') },
+      h('button', { class: 'pick', type: 'button', onclick: () => { st.fillStyle = f.id; st.tool = 'fill'; lastPaint = 'fill'; pushRecent('recentFills', f.id, 6); closePanel(); buildRail(); buildOptions(); ADC.saveState(); } }, cv, h('b', null, f.name)),
+      starBtn('favFills', f.id, 'fills'));
+  }
+  function buildFillPanel(p) {
+    p.classList.add('wide');
+    const F = ADC.Fills;
+    const sect = (title, list) => (list.length ? [h('h4', null, title), h('div', { class: 'fills' }, list.map(fillCard))] : []);
+    const byIds = (arr) => arr.map((id) => F.list.find((f) => f.id === id)).filter(Boolean);
+    p.append(head('Riempimenti'), h('p', { class: 'hint small' }, 'Scegli come riempire le zone: il motivo prende il colore che stai usando. La stella lo mette tra i preferiti.'),
+      ...sect('Preferiti', byIds(st.favFills)), ...sect('Usati di recente', byIds(st.recentFills)),
+      ...F.groups.flatMap(([gid, name]) => sect(name, F.list.filter((f) => f.group === gid))));
   }
 
   /* ============ Livelli ============ */
@@ -321,6 +451,7 @@
       h('div', { class: 'hr' }),
       toggle('Disegna solo con la penna', 'pen', st.penOnly, (v) => { st.penOnly = v; st.penSeen = true; ADC.saveState(); ADC.toast(v ? 'Solo la penna disegna. Due dita spostano e ingrandiscono.' : 'Ora puoi disegnare anche con il dito.'); }),
       toggle('Pressione della penna', 'sliders', st.pressure, (v) => { st.pressure = v; ADC.saveState(); }),
+      toggle('Gira il foglio con due dita', 'rotr', st.rotate !== false, (v) => { st.rotate = v; ADC.saveState(); if (!v) E.straighten(); }),
       toggle('Annulla con un tocco a due dita', 'undo', st.tapUndo, (v) => { st.tapUndo = v; ADC.saveState(); }),
       h('div', { style: { padding: '6px 8px' } }, slider('Tratto stabile', st.streamline / 0.8, (v) => Math.round(v * 100) + '%', (v) => { st.streamline = v * 0.8; }))
     );
@@ -333,10 +464,11 @@
         h('dt', null, 'Riempi'), h('dd', null, 'Tocca una zona del disegno: si colora tutta, fin sotto le linee, senza aloni bianchi.'),
         h('dt', null, 'Nei bordi'), h('dd', null, 'Con i pennelli il colore resta nella zona da cui parti, anche se la mano esce dalle righe.'),
         h('dt', null, 'Zone scelte'), h('dd', null, 'Tocca più zone per sceglierle, poi dipingi: il colore va solo lì.'),
-        h('dt', null, 'Due dita'), h('dd', null, 'Pizzica per ingrandire, trascina per spostare il foglio. Un tocco veloce con due dita annulla, con tre ripete.'),
-        h('dt', null, 'Tieni premuto'), h('dd', null, 'Con il dito fermo sul disegno prendi il colore che c’è in quel punto.'),
+        h('dt', null, 'Due dita'), h('dd', null, 'Pizzica per ingrandire, trascina per spostare, ruota le dita per girare il foglio. Un tocco veloce con due dita annulla, con tre ripete.'),
+        h('dt', null, 'Colori'), h('dd', null, '«Crea colore» apre la tua tavolozza. Il cursore Chiaro–Scuro porta il colore scelto verso il bianco o verso il suo tono più scuro.'),
+        h('dt', null, 'Tieni premuto'), h('dd', null, 'Con il dito fermo sul disegno compare la lente del contagocce: alza il dito per prendere quel colore.'),
         h('dt', null, 'Penna'), h('dd', null, 'Appena usi la penna, l’app disegna solo con quella e ignora il palmo. Si cambia dal menu.'),
-        h('dt', null, 'Salvataggio'), h('dd', null, 'Il lavoro si salva da solo mentre colori. Lo ritrovi in «I miei lavori».')),
+        h('dt', null, 'Salvataggio'), h('dd', null, 'Il lavoro si salva da solo mentre colori. Lo ritrovi nel tuo diario.')),
       actions: [{ label: 'Ho capito', primary: true }]
     });
   };
@@ -425,7 +557,10 @@
     }, true);
 
     E.onHistory = (u, r) => { $('#btn-undo').disabled = !u; $('#btn-redo').disabled = !r; };
-    E.onView = (z) => { $('#zoom-label').textContent = Math.round(z * 100) + '%'; };
+    E.onView = (z, r) => {
+      const deg = Math.round(((r || 0) * 180) / Math.PI);
+      $('#zoom-label').textContent = Math.round(z * 100) + '%' + (deg ? ' · ' + deg + '°' : '');
+    };
     E.onLayers = () => rebuildPanel('layers');
     E.onSelection = () => buildOptions();
     E.onPick = (c) => {
@@ -452,8 +587,9 @@
       else if (k === 'i') UI.setTool('picker');
       else if (k === 'h') UI.setTool('pan');
       else if (k === '0') E.fit();
+      else if (k === 'r') E.rotateBy(e.shiftKey ? -15 : 15);
       else if (k === '[' || k === ']') {
-        const b = st.tool === 'eraser' ? B.eraser : B.byId(st.brushId), bs = B.settings(b);
+        const b = st.tool === 'eraser' ? B.currentEraser() : B.byId(st.brushId), bs = B.settings(b);
         bs.size = clamp(Math.round(bs.size * (k === ']' ? 1.2 : 1 / 1.2)), b.min, b.max);
         buildOptions(); ADC.saveState();
       } else if (k === 'escape') closePanel();

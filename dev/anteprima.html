@@ -4,37 +4,45 @@
 <meta charset="utf-8">
 <title>Anteprima disegni</title>
 <style>
-  body { margin: 0; padding: 12px; background: #334; font: 13px system-ui; color: #fff; }
-  .grid { display: grid; grid-template-columns: repeat(var(--cols, 4), 1fr); gap: 10px; }
+  body { margin: 0; padding: 10px; background: #334; font: 13px system-ui; color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: 8px; }
   figure { margin: 0; background: #fff; color: #111; }
-  figure img { display: block; width: 100%; }
-  figcaption { padding: 2px 6px; }
+  figure img { display: block; width: 100%; aspect-ratio: 1; }
+  figcaption { padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
 <div class="grid" id="grid"></div>
 <script src="../js/util.js"></script>
 <script src="../js/artkit.js"></script>
+<script src="../js/catalogo.js"></script>
+<script src="../js/stili.js"></script>
 <script src="../js/drawings-1.js"></script>
 <script src="../js/drawings-2.js"></script>
 <script src="../js/drawings-3.js"></script>
 <script src="../js/drawings-4.js"></script>
 <script>
+  /* Uso: anteprima.html?file=soggetti.js,stili/kawaii.js&stile=kawaii&da=0&n=20&cols=5   (file: percorsi dentro js/)
+          anteprima.html?id=kawaii-nuvola   ·   &colori=1 mostra i colori dei disegni "con i numeri" */
   const q = new URLSearchParams(location.search);
-  const only = q.get('id'), cat = q.get('cat');
-  const grid = document.getElementById('grid');
-  grid.style.setProperty('--cols', q.get('cols') || (only ? 1 : 4));
-  for (const d of ADC.catalog) {
-    if (only && !only.split(',').includes(d.id)) continue;
-    if (cat && d.cat !== cat) continue;
-    const fig = document.createElement('figure');
-    const img = new Image();
-    try { img.src = ADC.svgUrl(d.make()); } catch (e) { fig.textContent = d.id + ': ' + e.message; }
-    const cap = document.createElement('figcaption');
-    cap.textContent = d.id + ' — ' + d.title;
-    fig.append(img, cap);
-    grid.append(fig);
-  }
+  const files = (q.get('file') || '').split(',').filter(Boolean);
+  const load = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../js/' + src; s.onload = res; s.onerror = () => rej(new Error('non trovo ' + src)); document.head.append(s); });
+  (async () => {
+    const grid = document.getElementById('grid');
+    try { for (const f of files) await load(f); } catch (e) { grid.textContent = e.message; return; }
+    const only = q.get('id'), stile = q.get('stile') || q.get('cat');
+    let list = ADC.catalog.filter((d) => (!only || only.split(',').includes(d.id)) && (!stile || d.style === stile));
+    const da = +(q.get('da') || 0), n = +(q.get('n') || list.length);
+    grid.style.setProperty('--cols', q.get('cols') || (list.length === 1 ? 1 : 5));
+    list.slice(da, da + n).forEach((d, i) => {
+      const fig = document.createElement('figure'), img = new Image(), cap = document.createElement('figcaption');
+      try { img.src = ADC.svgUrl(q.get('colori') && d.numbers ? ADC.drawingKey(d.id) : ADC.drawingSvg(d.id)); } catch (e) { cap.textContent = d.id + ': ERRORE ' + e.message; }
+      if (!cap.textContent) cap.textContent = (da + i + 1) + '. ' + d.id + ' — ' + d.title + ' · liv.' + d.level;
+      fig.append(img, cap);
+      grid.append(fig);
+    });
+    document.title = 'FATTO ' + list.length;
+  })();
 </script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const ADC = window.ADC, A = ADC.Art, add = ADC.addDrawing;
-  const MOON = (x, y, s) => A.path(A.tf('M-10 -88A88 88 0 1 0 0 88A66 66 0 1 1 -10 -88Z', x, y, s, false));
+  const MOON = (x, y, s) => A.path(A.tf('M30 -82.7A88 88 0 1 0 30 82.7A96 96 0 0 1 30 -82.7Z', x, y, s, false));
   A.moon = MOON;
 
   add({

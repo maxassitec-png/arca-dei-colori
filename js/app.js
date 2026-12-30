@@ -23,14 +23,15 @@
   const toPng = (canvas) => new Promise((r) => canvas.toBlob(r, 'image/png')).then((b) => b.arrayBuffer());
 
   async function lineFor(meta, data, size) {
-    if (meta.drawingId) {
+    const dr = meta.drawingId ? ADC.drawing(meta.drawingId) : null;
+    if (meta.drawingId && !(data && data.lineSrc)) {
       const svg = ADC.drawingSvg(meta.drawingId);
       if (!svg) return null;
       const img = await ADC.loadImage(ADC.svgUrl(svg.replace('width="1000" height="1000"', `width="${size}" height="${size}"`)));
       const { c, ctx } = ADC.canvas(size, size, true);
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
       ctx.drawImage(img, 0, 0, size, size);
-      return { canvas: c, opts: null };
+      return { canvas: c, opts: (dr && dr.opts) || null, fresh: true };
     }
     if (data && data.lineSrc) {
       const url = URL.createObjectURL(new Blob([data.lineSrc], { type: 'image/png' }));
@@ -39,7 +40,8 @@
         const { c, ctx } = ADC.canvas(size, size, true);
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
         ctx.drawImage(img, 0, 0, size, size);
-        return { canvas: c, opts: { lo: 46, hi: 200, thr: 112 } };
+        /* un disegno del catalogo salvato con il lavoro usa le sue soglie; uno importato quelle per le foto */
+        return { canvas: c, opts: data.lineKind === 'catalogo' ? ((dr && dr.opts) || null) : { lo: 46, hi: 200, thr: 112 } };
       } finally { URL.revokeObjectURL(url); }
     }
     return null;
@@ -56,9 +58,13 @@
         size, paper: data && data.paper, lineVisible: data ? data.lineVisible : true,
         line: line && line.canvas, lineOpts: line && line.opts, layers: data && data.layers, active: data && data.active
       });
-      App.current = { meta, lineSrc: data && data.lineSrc, savedVer: E.docVer, force: false, isNew: !!isNew };
+      App.current = { meta, lineSrc: data && data.lineSrc, lineKind: data && data.lineKind, savedVer: E.docVer, force: false, isNew: !!isNew,
+        /* il disegno del catalogo viene salvato insieme al lavoro: se un giorno il catalogo cambia, i tuoi colori restano al loro posto */
+        lineCanvas: line && line.fresh ? line.canvas : null };
       pushEditorStep();
       ADC.UI.onOpen(meta);
+      const dr = meta.drawingId ? ADC.drawing(meta.drawingId) : null;
+      if (dr && dr.numbers) await ADC.Numeri.start(dr); else ADC.Numeri.stop();
       ADC.UI.setDocState(isNew ? '' : 'Salvato');
     } catch (e) {
       console.error(e);
@@ -108,7 +114,8 @@
       cur.meta.updated = Date.now();
       cur.meta.thumb = E.compose({ size: 360, forceLines: true }).toDataURL('image/jpeg', 0.84);
       const data = Object.assign({ id: cur.meta.id }, ser);
-      if (cur.lineSrc) data.lineSrc = cur.lineSrc;
+      if (cur.lineCanvas && !cur.lineSrc) { cur.lineSrc = await toPng(cur.lineCanvas); cur.lineKind = 'catalogo'; cur.lineCanvas = null; }
+      if (cur.lineSrc) { data.lineSrc = cur.lineSrc; if (cur.lineKind) data.lineKind = cur.lineKind; }
       await ADC.db.save(cur.meta, data);
       cur.savedVer = ver; cur.force = false; cur.isNew = false;
       keepStorage();
@@ -121,6 +128,7 @@
     if (again) { again = false; return saveNow(); }
   }
   function scheduleSave() {
+    ADC.Numeri.changed();
     clearTimeout(saveTimer);
     ADC.UI.setDocState('');
     saveTimer = setTimeout(saveNow, 1400);
@@ -141,6 +149,7 @@
         loader(false);
       }
       App.current = null;
+      ADC.Numeri.stop();
       E.close();
       show('home');
       if (!cur.isNew) ADC.Gallery.showTab('mine'); else ADC.Gallery.refreshMine();

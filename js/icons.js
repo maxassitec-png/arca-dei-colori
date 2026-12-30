@@ -39,7 +39,15 @@
     pen: '<path d="M4 20l4-1L19.500 7.500l-3-3L5 16z"/><path d="M14 7l3 3"/>',
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     paper: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/>',
-    cross: '<path d="M12 3v18M6 9h12"/>'
+    cross: '<path d="M12 3v18M6 9h12"/>',
+    star: '<path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1.050 5.850L12 16.900 6.750 19.650 7.800 13.800 3.500 9.700l5.900-.800z"/>',
+    starfill: '<path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1.050 5.850L12 16.900 6.750 19.650 7.800 13.800 3.500 9.700l5.900-.800z" fill="currentColor"/>',
+    rotl: '<path d="M4 4v6h6"/><path d="M4.600 14a8 8 0 1 0 1.700-7.300L4 10"/>',
+    rotr: '<path d="M20 4v6h-6"/><path d="M19.400 14a8 8 0 1 1-1.700-7.300L20 10"/>',
+    level: '<path d="M3 12h18"/><path d="M12 5v14" stroke-dasharray="2 3"/><rect x="7" y="8" width="10" height="8" rx="1"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18c1.400 0 2-1 2-2 0-1.600-1.300-2 .200-3.200 1-.800 6.800.900 6.800-4.300C21 6.800 17 3 12 3z"/><circle cx="7.500" cy="11" r="1.200" fill="currentColor" stroke="none"/><circle cx="10.500" cy="7" r="1.200" fill="currentColor" stroke="none"/><circle cx="15.500" cy="7.500" r="1.200" fill="currentColor" stroke="none"/>',
+    pattern: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.400" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.400" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.400" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.400" fill="currentColor" stroke="none"/>',
+    book: '<path d="M4 5.500C6.500 4.500 9.500 4.500 12 6c2.500-1.500 5.500-1.500 8-.500V19c-2.500-1-5.500-1-8 .500-2.500-1.500-5.500-1.500-8-.500z"/><path d="M12 6v13.500"/>'
   };
   ADC.icon = (name) =>
     `<svg class="i" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;

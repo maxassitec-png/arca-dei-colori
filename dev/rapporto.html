@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="it">
+<head><meta charset="utf-8"><title>Rapporto zone</title></head>
+<body>
+<pre id="out">IN CORSO</pre>
+<script src="../js/util.js"></script>
+<script src="../js/regions.js"></script>
+<script src="../js/artkit.js"></script>
+<script src="../js/catalogo.js"></script>
+<script src="../js/stili.js"></script>
+<script src="../js/drawings-1.js"></script>
+<script src="../js/drawings-2.js"></script>
+<script src="../js/drawings-3.js"></script>
+<script src="../js/drawings-4.js"></script>
+<script>
+  /* Conta le zone colorabili di ogni disegno, come farà l'app.
+     Uso: rapporto.html?file=stili/kawaii.js&stile=kawaii
+     Per ogni disegno: zone = zone colorabili; piccole = zone troppo piccole da toccare (meno di 22×22 pixel sul foglio da 2048);
+     minuscole = frammenti scartati dall'app (quasi sempre fessure fra due linee troppo vicine); ms = tempo per costruirlo. */
+  const q = new URLSearchParams(location.search);
+  const files = (q.get('file') || '').split(',').filter(Boolean);
+  const load = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = '../js/' + src; s.onload = res; s.onerror = () => rej(new Error('non trovo ' + src)); document.head.append(s); });
+  (async () => {
+    const out = document.getElementById('out'), rows = [];
+    try {
+      for (const f of files) await load(f);
+      const stile = q.get('stile'), only = q.get('id');
+      const list = ADC.catalog.filter((d) => (!only || only.split(',').includes(d.id)) && (!stile || d.style === stile));
+      const N = 1024;
+      for (const d of list) {
+        const row = { id: d.id, liv: d.level };
+        try {
+          const t0 = performance.now();
+          const svg = ADC.drawingSvg(d.id);
+          row.ms = Math.round(performance.now() - t0);
+          row.kb = Math.round(svg.length / 1024);
+          const img = await ADC.loadImage(ADC.svgUrl(svg));
+          const c = document.createElement('canvas'); c.width = c.height = N;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, N, N); ctx.drawImage(img, 0, 0, N, N);
+          const strict = ADC.Regions.build(c, Object.assign({}, d.opts, { minArea: 1 }));
+          const area = new Int32Array(strict.count + 1);
+          if (strict.labels) { /* aree prima dell'allargamento sotto le linee non disponibili: stima sulle etichette finali */
+            for (let i = 0; i < strict.labels.length; i++) area[strict.labels[i]]++;
+          }
+          let zone = 0, piccole = 0, minuscole = 0;
+          for (let r = 1; r <= strict.count; r++) { if (area[r] < 14) minuscole++; else { zone++; if (area[r] < 121) piccole++; } }
+          row.zone = zone; row.piccole = piccole; row.minuscole = minuscole;
+        } catch (e) { row.errore = String(e.message || e); }
+        rows.push(row);
+      }
+      const z = rows.filter((r) => r.zone != null).map((r) => r.zone).sort((a, b) => a - b);
+      out.textContent = JSON.stringify({ disegni: rows.length, zoneMin: z[0], zoneMediana: z[z.length >> 1], zoneMax: z[z.length - 1], righe: rows });
+    } catch (e) { out.textContent = JSON.stringify({ errore: String(e.message || e) }); }
+    document.title = 'FATTO';
+  })();
+</script>
+</body>
+</html>

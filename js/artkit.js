@@ -13,8 +13,26 @@
     o = o || {};
     const sw = o.sw || 5;
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">' +
+      (o.defs ? '<defs>' + o.defs + '</defs>' : '') +
       '<rect width="1000" height="1000" fill="#fff"/>' +
       `<g fill="#fff" stroke="#111" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
+  };
+  /* Numeri "a caso" ma sempre uguali per lo stesso seme: lo stesso disegno esce identico ogni volta.
+     r() dà un numero fra 0 e 1; r.range(a, b), r.int(a, b) (estremi compresi), r.pick(lista), r.chance(p), r.shuffle(lista). */
+  A.rng = function (seed) {
+    let t = (seed >>> 0) || 1;
+    const r = function () {
+      t = (t + 0x6d2b79f5) >>> 0;
+      let x = Math.imul(t ^ (t >>> 15), 1 | t);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+    r.range = (a, b) => a + (b - a) * r();
+    r.int = (a, b) => Math.floor(a + (b - a + 1) * r());
+    r.pick = (list) => list[Math.floor(r() * list.length)];
+    r.chance = (p) => r() < p;
+    r.shuffle = (list) => { const out = list.slice(); for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; } return out; };
+    return r;
   };
   A.path = (d, extra) => `<path d="${d}"${extra ? ' ' + extra : ''}/>`;
   A.open = (d, extra) => `<path d="${d}" fill="none"${extra ? ' ' + extra : ''}/>`;

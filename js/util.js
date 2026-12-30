@@ -230,16 +230,26 @@
       paletteIdx: 0,
       recent: [],
       custom: [],
-      brushSet: {}
+      brushSet: {},
+      rotate: true,          // due dita girano anche il foglio
+      eraserSoft: false,
+      favFills: [], recentFills: [], favBrushes: [], recentBrushes: [],
+      userPalettes: [],      // le palette dell'utente: [{ name, colors }]
+      colorTab: 'crea',
+      toneBase: null, tone: 0
     },
     saved
   );
+  /* i vecchi «miei colori» diventano la prima palette personale */
+  if (!ADC.state.userPalettes.length) ADC.state.userPalettes = [{ name: 'I miei colori', colors: (ADC.state.custom || []).slice() }];
   ADC.saveState = function () {
     const s = ADC.state;
     ADC.store.set('stato', {
       tool: s.tool, brushId: s.brushId, color: s.color, confine: s.confine, dragFill: s.dragFill, tapUndo: s.tapUndo, fillStyle: s.fillStyle,
       penOnly: s.penOnly, penSeen: s.penSeen, pressure: s.pressure, streamline: s.streamline,
-      paletteIdx: s.paletteIdx, recent: s.recent, custom: s.custom, brushSet: s.brushSet
+      paletteIdx: s.paletteIdx, recent: s.recent, custom: [], brushSet: s.brushSet,
+      rotate: s.rotate, eraserSoft: s.eraserSoft, favFills: s.favFills, recentFills: s.recentFills, favBrushes: s.favBrushes, recentBrushes: s.recentBrushes,
+      userPalettes: s.userPalettes, colorTab: s.colorTab
     });
   };
 })();

@@ -8,12 +8,13 @@
   const E = (ADC.Engine = {
     N: 2048, layers: [], active: null, regions: null, hasLines: false,
     paper: '#ffffff', lineVisible: true, selection: new Set(), docVer: 0, spaceDown: false,
-    view: { s: 1, tx: 0, ty: 0, fit: 1 },
+    view: { s: 1, tx: 0, ty: 0, fit: 1, r: 0 },
     history: { undo: [], redo: [], bytes: 0 },
     onChange: null, onHistory: null, onLayers: null, onView: null, onPick: null, onPen: null, onSelection: null
   });
 
-  let vp, stage, paperEl, layersEl, lineCanvas, guidesEl, cursorEl, selCanvas = null, selCtx = null;
+  let vp, stage, paperEl, layersEl, lineCanvas, hintCanvas, guidesEl, cursorEl, selCanvas = null, selCtx = null;
+  let loupe = null, loupeCtx = null, pickS = null;
   let raw, rawCtx, strokeC, strokeCtx, base, baseCtx, maskC, maskCtx;
   let maskRect = null, maskKey = '';
   let S = null, rafId = 0, layerSeq = 1, tilesN = 8, vpRect = null, atFit = true, group = null;
@@ -25,8 +26,9 @@
     paperEl = ADC.h('div', { class: 'paper' });
     layersEl = ADC.h('div', { class: 'layers' });
     lineCanvas = ADC.h('canvas', { class: 'lineart' });
+    hintCanvas = ADC.h('canvas', { class: 'hints' });      // numeri del «colora con i numeri»
     guidesEl = ADC.h('div', { class: 'guides' });
-    stage.append(paperEl, layersEl, lineCanvas, guidesEl);
+    stage.append(paperEl, layersEl, hintCanvas, lineCanvas, guidesEl);
     cursorEl = ADC.h('div', { class: 'brush-cursor' });
     vp.append(stage, cursorEl);
     vp.addEventListener('pointerdown', onDown);
@@ -63,6 +65,8 @@
     paperEl.style.background = E.paper;
     E.lineVisible = o.lineVisible !== false;
     lineCanvas.width = lineCanvas.height = N;
+    hintCanvas.width = hintCanvas.height = N;
+    E.hints = { canvas: hintCanvas, ctx: hintCanvas.getContext('2d') };
     const lctx = lineCanvas.getContext('2d');
     lctx.clearRect(0, 0, N, N);
     E.regions = null; E.hasLines = false;
@@ -256,23 +260,36 @@
   /* ============ Vista: zoom e spostamento ============ */
   function measure() { vpRect = vp.getBoundingClientRect(); }
   function computeFit() { E.view.fit = Math.max(0.02, (Math.min(vpRect.width, vpRect.height) * 0.95) / E.N); }
+  const PI2 = Math.PI * 2;
+  const normAngle = (a) => { a = a % PI2; if (a > Math.PI) a -= PI2; else if (a <= -Math.PI) a += PI2; return a; };
   function applyView() {
     const v = E.view;
-    stage.style.transform = `translate(${v.tx}px,${v.ty}px) scale(${v.s})`;
-    if (E.onView) E.onView(v.s / v.fit);
+    stage.style.transform = `translate(${v.tx}px,${v.ty}px) rotate(${v.r}rad) scale(${v.s})`;
+    if (E.onView) E.onView(v.s / v.fit, v.r);
+  }
+  /* posizione sullo schermo del centro del foglio (tiene conto della rotazione) */
+  function artCenter() {
+    const v = E.view, c = E.N / 2, cs = Math.cos(v.r), sn = Math.sin(v.r);
+    return [v.tx + v.s * (c * cs - c * sn), v.ty + v.s * (c * sn + c * cs)];
+  }
+  function setCenter(cx, cy) {
+    const v = E.view, c = E.N / 2, cs = Math.cos(v.r), sn = Math.sin(v.r);
+    v.tx = cx - v.s * (c * cs - c * sn); v.ty = cy - v.s * (c * sn + c * cs);
   }
   function clampPan() {
-    const v = E.view, w = E.N * v.s, m = 90;
-    v.tx = clamp(v.tx, m - w, vpRect.width - m);
-    v.ty = clamp(v.ty, m - w, vpRect.height - m);
+    const v = E.view, half = (E.N * v.s) / 2, m = 90;
+    const [cx, cy] = artCenter();
+    setCenter(clamp(cx, m - half, vpRect.width - m + half), clamp(cy, m - half, vpRect.height - m + half));
   }
-  E.fit = function () {
+  /* tutto il foglio nello schermo; raddrizza anche il foglio, a meno che keepRot sia true */
+  E.fit = function (keepRot) {
     measure();
     if (!vpRect.width || !vpRect.height) return;
     computeFit();
     const v = E.view;
+    if (keepRot !== true) v.r = 0;
     v.s = v.fit;
-    v.tx = (vpRect.width - E.N * v.s) / 2; v.ty = (vpRect.height - E.N * v.s) / 2;
+    setCenter(vpRect.width / 2, vpRect.height / 2);
     atFit = true; applyView();
   };
   function zoomAt(cx, cy, f) {
@@ -282,11 +299,24 @@
     atFit = false; clampPan(); applyView();
   }
   E.zoomBy = function (f) { measure(); zoomAt(vpRect.width / 2, vpRect.height / 2, f); };
+  /* gira il foglio attorno a un punto dello schermo */
+  function rotateAt(cx, cy, d) {
+    const v = E.view, cs = Math.cos(d), sn = Math.sin(d), dx = v.tx - cx, dy = v.ty - cy;
+    v.tx = cx + dx * cs - dy * sn; v.ty = cy + dx * sn + dy * cs; v.r = normAngle(v.r + d);
+    atFit = false; clampPan(); applyView();
+  }
+  E.rotateBy = function (deg) { measure(); rotateAt(vpRect.width / 2, vpRect.height / 2, (deg * Math.PI) / 180); };
+  E.straighten = function () { measure(); rotateAt(vpRect.width / 2, vpRect.height / 2, -E.view.r); };
+  /* a fine gesto, se il foglio è quasi dritto (o quasi a 90°) si mette dritto da solo */
+  function snapRotation(cx, cy) {
+    const q = Math.PI / 2, near = Math.round(E.view.r / q) * q, d = near - E.view.r;
+    if (d !== 0 && Math.abs(d) < 0.1) rotateAt(cx, cy, d);
+  }
   function onResize() {
     if (!E.active) return;
     measure();
     if (!vpRect.width || !vpRect.height) return;
-    if (atFit) E.fit(); else { computeFit(); clampPan(); applyView(); }
+    if (atFit) E.fit(true); else { computeFit(); clampPan(); applyView(); }
   }
   function onWheel(e) {
     e.preventDefault();
@@ -295,8 +325,8 @@
     zoomAt(e.clientX - vpRect.left, e.clientY - vpRect.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0018)));
   }
   function toArtXY(cx, cy) {
-    const v = E.view;
-    return { x: (cx - vpRect.left - v.tx) / v.s, y: (cy - vpRect.top - v.ty) / v.s };
+    const v = E.view, dx = cx - vpRect.left - v.tx, dy = cy - vpRect.top - v.ty, cs = Math.cos(v.r), sn = Math.sin(v.r);
+    return { x: (dx * cs + dy * sn) / v.s, y: (-dx * sn + dy * cs) / v.s };
   }
   function regionAt(x, y) {
     const N = E.N;
@@ -382,6 +412,7 @@
   function shader(color, style, bx, by, bw, bh, tx, ty) {
     const [r, g, b] = hexToRgb(color);
     const u32 = (R, G, B) => ((255 << 24) | (B << 16) | (G << 8) | R) >>> 0;
+    if (ADC.Fills && ADC.Fills.has(style)) return ADC.Fills.shader(style, color, E.N);
     if (style !== 'linear' && style !== 'radial') { const v = u32(r, g, b); return () => v; }
     let c1, c2;                                       // c1 = punto di luce, c2 = colore pieno
     if (ADC.luma(color) > 0.88) { c1 = [r, g, b]; c2 = hexToRgb(ADC.mixHex(color, '#8d99ae', 0.4)); }
@@ -481,6 +512,16 @@
     return rgbToHex(r, g, b);
   };
 
+  /* Quanto colore c'è già in un punto (0 = niente, 1 = coperto) */
+  E.coverAt = function (ax, ay) {
+    const x = Math.floor(ax), y = Math.floor(ay), N = E.N;
+    if (x < 0 || y < 0 || x >= N || y >= N) return 0;
+    let free = 1;
+    for (const l of E.layers) { if (!l.visible) continue; free *= 1 - (l.ctx.getImageData(x, y, 1, 1).data[3] / 255) * l.opacity; }
+    return 1 - free;
+  };
+  E.regionAt = (ax, ay) => regionAt(ax, ay);
+
   /* Immagine finale */
   E.compose = function (o) {
     o = o || {};
@@ -534,18 +575,19 @@
     if (!layer) return;
     if (!layer.visible) { ADC.toast('Questo livello è nascosto: rendilo visibile per disegnare.'); return; }
     const erase = tool === 'eraser';
-    const brush = erase ? ADC.Brushes.eraser : ADC.Brushes.byId(st.brushId);
+    const brush = erase ? ADC.Brushes.currentEraser() : ADC.Brushes.byId(st.brushId);
     const bs = ADC.Brushes.settings(brush);
     const a = toArtXY(e.clientX, e.clientY);
+    const smudging = brush.special === 'smudge';
     S = {
       id: e.pointerId, isTouch, erase, brush, layer,
       size: bs.size * (E.N / 2048), opacity: erase ? 1 : bs.opacity, color: st.color,
-      pen: e.pointerType === 'pen', sym: symTransforms(st.symmetry), mask: false,
-      tips: brush.special ? null : ADC.Brushes.tips(brush, erase ? '#000000' : st.color),
+      pen: e.pointerType === 'pen', sym: smudging ? symTransforms('off') : symTransforms(st.symmetry), mask: false,
+      tips: brush.special && !smudging ? null : ADC.Brushes.tips(brush, erase || smudging ? '#000000' : st.color),
       grain: ADC.Brushes.grain(brush, strokeCtx),
       stream: clamp(st.streamline * (brush.special ? 0.5 : 1), 0, 0.85),
       pts: [], dirty: null, bbox: null, tiles: new Uint8Array(tilesN * tilesN),
-      gap: 0, cx: 0, cy: 0, cp: 1, dist: 0, fx: 0, fy: 0, fp: 1,
+      gap: 0, cx: 0, cy: 0, cp: 1, dist: 0, fx: 0, fy: 0, fp: 1, ang: 0, smx: null, smy: null,
       sx: e.clientX, sy: e.clientY, t0: performance.now(), moved: false, zonesTap: false
     };
     if (E.regions && st.confine === 'auto') {
@@ -571,17 +613,44 @@
     if (!d) S.dirty = { x0: x - r, y0: y - r, x1: x + r, y1: y + r };
     else { if (x - r < d.x0) d.x0 = x - r; if (y - r < d.y0) d.y0 = y - r; if (x + r > d.x1) d.x1 = x + r; if (y + r > d.y1) d.y1 = y + r; }
   }
+  /* Sfumino: prende il colore che c'è un passo indietro e lo trascina in avanti */
+  let smC = null, smCtx = null;
+  function smudge(x, y, d) {
+    const r = d / 2;
+    if (S.smx == null) { S.smx = x; S.smy = y; return; }
+    flush();                                             // il livello deve mostrare ciò che è già stato trascinato
+    const D = Math.ceil(d) + 2;
+    if (!smC || smC.width < D) { const o = ADC.canvas(Math.ceil(D * 1.5), Math.ceil(D * 1.5)); smC = o.c; smCtx = o.ctx; }
+    const g = smCtx;
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    g.clearRect(0, 0, D, D);
+    g.drawImage(S.layer.canvas, S.smx - r, S.smy - r, d, d, 0, 0, d, d);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(S.tips.get(d), 0, 0, d, d);
+    g.globalCompositeOperation = 'source-over';
+    /* sotto la punta il colore trascinato prende il posto di quello di prima (non si somma), così la scia si spegne da sola */
+    rawCtx.globalAlpha = 1;
+    rawCtx.globalCompositeOperation = 'destination-out';
+    rawCtx.drawImage(S.tips.get(d), x - r, y - r, d, d);
+    rawCtx.globalCompositeOperation = 'source-over';
+    rawCtx.drawImage(smC, 0, 0, d, d, x - r, y - r, d, d);
+    grow(x, y, r + 2);
+    S.smx = x; S.smy = y;
+  }
   function stamp(x, y, p) {
     const b = S.brush, d = diam(p), half = d / 2;
+    if (b.special === 'smudge') { smudge(x, y, d); return; }
     const alpha = clamp(b.flow * (1 - (b.pFlow || 0) * (1 - p)), 0.01, 1);
     for (const T of S.sym) {
       const q = T(x, y), X = q[0], Y = q[1];
       if (b.special === 'glitter') ADC.Brushes.glitter(rawCtx, X, Y, d, S.color);
+      else if (b.special === 'spray') ADC.Brushes.spray(rawCtx, X, Y, d, S.color, alpha);
       else {
         const tip = S.tips.get(d);
         rawCtx.globalAlpha = alpha;
-        if (b.rotate) {
-          const an = Math.random() * 6.283, cs = Math.cos(an), sn = Math.sin(an);
+        if (b.rotate || b.follow) {
+          /* rotate: punta girata a caso (pastelli, carboncino); follow: punta piatta che segue la direzione del tratto */
+          const an = b.rotate ? Math.random() * 6.283 : S.ang, cs = Math.cos(an), sn = Math.sin(an);
           rawCtx.setTransform(cs, sn, -sn, cs, X, Y); rawCtx.drawImage(tip, -half, -half, d, d); rawCtx.setTransform(1, 0, 0, 1, 0, 0);
         } else rawCtx.drawImage(tip, X - half, Y - half, d, d);
       }
@@ -592,6 +661,7 @@
   function lineTo(x1, y1, p1) {
     const dx = x1 - S.cx, dy = y1 - S.cy, dist = Math.hypot(dx, dy);
     if (dist > 0) {
+      if (dist > 0.4) S.ang = Math.atan2(dy, dx);
       let pos = 0, remain = dist;
       while (remain >= S.gap) {
         pos += S.gap; remain -= S.gap;
@@ -743,7 +813,7 @@
   function showCursor(e) {
     const st = ADC.state;
     if ((st.tool !== 'brush' && st.tool !== 'eraser') || e.pointerType === 'touch' || !vpRect) { cursorEl.style.display = 'none'; return; }
-    const b = st.tool === 'eraser' ? ADC.Brushes.eraser : ADC.Brushes.byId(st.brushId);
+    const b = st.tool === 'eraser' ? ADC.Brushes.currentEraser() : ADC.Brushes.byId(st.brushId);
     const d = Math.max(6, ADC.Brushes.settings(b).size * (E.N / 2048) * E.view.s);
     cursorEl.style.display = 'block';
     cursorEl.style.width = cursorEl.style.height = d + 'px';
@@ -761,8 +831,8 @@
   function startPinch() {
     const [a, b] = [...touches.values()], v = E.view;
     gesture = {
-      type: 'pinch', d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)),
-      cx0: (a.x + b.x) / 2 - vpRect.left, cy0: (a.y + b.y) / 2 - vpRect.top, s0: v.s, tx0: v.tx, ty0: v.ty
+      type: 'pinch', d0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), a0: Math.atan2(b.y - a.y, b.x - a.x), rot: false,
+      cx0: (a.x + b.x) / 2 - vpRect.left, cy0: (a.y + b.y) / 2 - vpRect.top, s0: v.s, r0: v.r, tx0: v.tx, ty0: v.ty
     };
   }
   function updatePinch() {
@@ -771,14 +841,59 @@
     const [a, b] = pts, g = gesture, v = E.view;
     const cx = (a.x + b.x) / 2 - vpRect.left, cy = (a.y + b.y) / 2 - vpRect.top;
     const s = clamp((g.s0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0, v.fit * 0.5, v.fit * 24), k = s / g.s0;
-    if (tapInfo && (Math.abs(k - 1) > 0.05 || Math.hypot(cx - g.cx0, cy - g.cy0) > 14)) tapInfo.moved = true;
+    let da = 0;
+    if (ADC.state.rotate !== false) {
+      /* sotto gli 8 gradi è solo uno zoom: così il foglio non gira per sbaglio */
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      let d = normAngle(ang - g.a0);
+      if (!g.rot && Math.abs(d) > 0.14) { g.rot = true; g.a0 = normAngle(g.a0 + (d > 0 ? 0.14 : -0.14)); d = normAngle(ang - g.a0); }
+      if (g.rot) da = d;
+    }
+    if (tapInfo && (g.rot || Math.abs(k - 1) > 0.05 || Math.hypot(cx - g.cx0, cy - g.cy0) > 14)) tapInfo.moved = true;
     if (tapInfo && !tapInfo.moved) return;             // finché sembra un tocco a due dita, la tela resta ferma
-    v.s = s; v.tx = cx - (g.cx0 - g.tx0) * k; v.ty = cy - (g.cy0 - g.ty0) * k;
+    const cs = Math.cos(da), sn = Math.sin(da), dx = g.tx0 - g.cx0, dy = g.ty0 - g.cy0;
+    v.s = s; v.r = normAngle(g.r0 + da);
+    v.tx = cx + k * (dx * cs - dy * sn); v.ty = cy + k * (dx * sn + dy * cs);
+    g.lx = cx; g.ly = cy;
     atFit = false; clampPan(); applyView();
   }
-  function pick(a) {
-    const col = E.pickAt(a.x, a.y);
-    if (col && E.onPick) E.onPick(col);
+
+  /* ============ Contagocce con lente ============ */
+  function startPick(id, cx, cy) {
+    if (!loupe) {
+      const o = ADC.canvas(132, 132);
+      loupeCtx = o.ctx;
+      loupe = ADC.h('div', { class: 'loupe' }, o.c, ADC.h('i'));
+      vp.append(loupe);
+    }
+    pickS = { id, color: null };
+    movePick(cx, cy);
+  }
+  function movePick(cx, cy) {
+    if (!pickS) return;
+    const a = toArtXY(cx, cy), v = E.view, D = 132, g = loupeCtx;
+    pickS.color = E.pickAt(a.x, a.y);
+    const z = Math.max(v.s * 3.2, 0.9), span = D / z + 4, sx = a.x - span / 2, sy = a.y - span / 2;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = '#0a1124'; g.fillRect(0, 0, D, D);
+    g.imageSmoothingEnabled = z < 3;
+    g.translate(D / 2, D / 2); g.rotate(v.r); g.scale(z, z); g.translate(-a.x, -a.y);
+    g.fillStyle = E.paper; g.fillRect(0, 0, E.N, E.N);
+    for (const l of E.layers) { if (!l.visible) continue; g.globalAlpha = l.opacity; g.drawImage(l.canvas, sx, sy, span, span, sx, sy, span, span); }
+    g.globalAlpha = 1;
+    if (E.hasLines && E.lineVisible) g.drawImage(lineCanvas, sx, sy, span, span, sx, sy, span, span);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const x = cx - vpRect.left, y = cy - vpRect.top, up = y > 190;
+    loupe.style.display = 'block';
+    loupe.style.borderColor = pickS.color || '#ffffff';
+    loupe.style.transform = `translate(${clamp(x - 76, 4, vpRect.width - 156)}px,${up ? y - 176 : y + 44}px)`;
+  }
+  function endPick(take) {
+    if (!pickS) return;
+    const col = pickS.color;
+    pickS = null;
+    if (loupe) loupe.style.display = 'none';
+    if (take && col && E.onPick) E.onPick(col);
   }
   function armHold(id) {
     clearTimeout(holdTimer);
@@ -787,7 +902,7 @@
       if (!t || touches.size !== 1 || Math.hypot(t.x - t.x0, t.y - t.y0) > 10) return;
       if (pending && pending.id === id) { if (pending.group) return; pending.held = true; }
       if (S && S.id === id) { if (S.moved) return; cancelStroke(); }
-      pick(toArtXY(t.x, t.y));
+      startPick(id, t.x, t.y);                         // tenendo premuto: lente del contagocce, si rilascia per prendere il colore
     }, 650);
   }
   function startTool(e, isTouch) {
@@ -797,9 +912,9 @@
     if (tool === 'brush' || tool === 'eraser') {
       if (E.regions && st.confine === 'zones' && !E.selection.size) pending = { id: e.pointerId, x0: e.clientX, y0: e.clientY, tool: 'select', moved: false };
       else beginStroke(e, tool, isTouch);
-    } else if (tool === 'fill' || tool === 'picker') {
+    } else if (tool === 'fill') {
       pending = { id: e.pointerId, x0: e.clientX, y0: e.clientY, tool, moved: false, last: 0, group: false };
-    }
+    } else if (tool === 'picker') { startPick(e.pointerId, e.clientX, e.clientY); return; }
     if (isTouch) armHold(e.pointerId);
   }
   function dragFill(cx, cy, p) {
@@ -831,7 +946,7 @@
       } else {
         if (tapInfo) tapInfo.n = Math.max(tapInfo.n, touches.size);
         clearTimeout(holdTimer);
-        cancelStroke(); dropPending(true);
+        cancelStroke(); dropPending(true); endPick(false);
         if (touches.size === 2) startPinch();
       }
       return;
@@ -860,6 +975,7 @@
       if (gesture && gesture.type === 'pan' && gesture.id === e.pointerId) { updatePan(e); return; }
       showCursor(e);
     }
+    if (pickS && pickS.id === e.pointerId) { movePick(e.clientX, e.clientY); return; }
     if (S && S.id === e.pointerId) {
       const list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
       if (list && list.length) for (const ce of list) strokeMove(ce); else strokeMove(e);
@@ -879,7 +995,10 @@
     if (e.pointerType === 'touch') {
       touches.delete(e.pointerId);
       clearTimeout(holdTimer);
-      if (gesture && gesture.type === 'pinch' && touches.size < 2) gesture = touches.size ? { type: 'wait' } : null;
+      if (gesture && gesture.type === 'pinch' && touches.size < 2) {
+        if (gesture.rot && gesture.lx != null) snapRotation(gesture.lx, gesture.ly);
+        gesture = touches.size ? { type: 'wait' } : null;
+      }
       else if (gesture && gesture.type === 'pan' && gesture.id === e.pointerId) gesture = null;
       if (touches.size === 0) {
         if (gesture && gesture.type === 'wait') gesture = null;
@@ -890,6 +1009,7 @@
         tapInfo = null;
       }
     } else if (gesture && gesture.id === e.pointerId) gesture = null;
+    if (pickS && pickS.id === e.pointerId) endPick(true);
     if (S && S.id === e.pointerId) endStroke(e);
     if (pending && pending.id === e.pointerId) {
       const p = pending;
@@ -898,7 +1018,6 @@
       else if (!p.moved && !p.held) {
         const a = toArtXY(e.clientX, e.clientY), st = ADC.state;
         if (p.tool === 'fill') E.fillAt(a.x, a.y, st.color, st.fillStyle);
-        else if (p.tool === 'picker') pick(a);
         else if (p.tool === 'select') E.toggleSelect(a.x, a.y);
       } else if (p.tool === 'select' && p.moved) ADC.toast('Tocca prima le zone da colorare, poi dipingi.');
     }
@@ -910,6 +1029,7 @@
       clearTimeout(holdTimer);
       if (touches.size === 0) { gesture = null; tapInfo = null; }
     } else if (gesture && gesture.id === e.pointerId) gesture = null;
+    if (pickS && pickS.id === e.pointerId) endPick(false);
     if (S && S.id === e.pointerId) cancelStroke();
     if (pending && pending.id === e.pointerId) dropPending(true);
   }

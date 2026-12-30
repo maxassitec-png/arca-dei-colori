@@ -3,22 +3,6 @@
   'use strict';
   const ADC = window.ADC, A = ADC.Art;
 
-  ADC.catalog = [];
-  ADC.categories = [
-    { id: 'tutti', name: 'Tutti' },
-    { id: 'simboli', name: 'Simboli della fede' },
-    { id: 'antico', name: 'Antico Testamento' },
-    { id: 'gesu', name: 'Vita di Gesù' },
-    { id: 'vetrate', name: 'Vetrate e rosoni' }
-  ];
-  ADC.levels = ['', 'Facile', 'Medio', 'Ricco di dettagli'];
-  const cache = new Map();
-  ADC.addDrawing = (d) => ADC.catalog.push(d);
-  ADC.drawing = (id) => ADC.catalog.find((d) => d.id === id);
-  ADC.drawingSvg = function (id) {
-    if (!cache.has(id)) { const d = ADC.drawing(id); cache.set(id, d ? d.make() : null); }
-    return cache.get(id);
-  };
   const add = ADC.addDrawing;
   const HEART = 'M0 300C-300 80 -380 -120 -250 -240C-150 -330 -30 -280 0 -180C30 -280 150 -330 250 -240C380 -120 300 80 0 300Z';
   A.HEART = HEART;

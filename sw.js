@@ -1,13 +1,36 @@
 /* Arca dei Colori — funzionamento senza connessione.
    Alla prima visita mette da parte tutti i file dell'app e i caratteri: da lì in poi l'app si apre anche offline.
    Quando c'è rete i file si aggiornano da soli in sottofondo, e all'apertura successiva si vede la versione nuova. */
-const CACHE = 'arca-dei-colori-v2';
+const CACHE = 'arca-dei-colori-v3';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/util.js', 'js/icons.js', 'js/regions.js', 'js/brushes.js', 'js/engine.js', 'js/artkit.js',
+  'js/util.js', 'js/icons.js', 'js/regions.js', 'js/brushes.js', 'js/fills.js', 'js/engine.js', 'js/numeri.js', 'js/artkit.js', 'js/catalogo.js', 'js/stili.js',
   'js/drawings-1.js', 'js/drawings-2.js', 'js/drawings-3.js', 'js/drawings-4.js', 'js/ui.js', 'js/gallery.js', 'js/install.js', 'js/app.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'
-];
+].concat([
+  /* stili:inizio */
+  'js/soggetti.js',
+  'js/stili/botanica.js',
+  'js/stili/realistico.js',
+  'js/stili/artnouveau.js',
+  'js/stili/bibbia.js',
+  'js/stili/chibi.js',
+  'js/stili/cozy.js',
+  'js/stili/cute.js',
+  'js/stili/fantasy.js',
+  'js/stili/floreale.js',
+  'js/stili/geometrici.js',
+  'js/stili/grigi.js',
+  'js/stili/kawaii.js',
+  'js/stili/mandala.js',
+  'js/stili/mosaico.js',
+  'js/stili/natale.js',
+  'js/stili/numeri.js',
+  'js/stili/paesaggi.js',
+  'js/stili/pasqua.js',
+  'js/stili/popart.js',
+  /* stili:fine */
+]);
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap';
 /* sul computer di sviluppo conta sempre il file appena modificato: la copia messa da parte serve solo se il server è spento */
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname);

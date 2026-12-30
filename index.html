@@ -33,21 +33,20 @@
     <div class="head-right">
     <nav class="tabs" aria-label="Sezioni">
       <button class="tab on" id="tab-lib" type="button">Disegni</button>
-      <button class="tab" id="tab-mine" type="button">I miei lavori <span class="count" id="mine-count"></span></button>
+      <button class="tab" id="tab-mine" type="button">Il mio diario <span class="count" id="mine-count"></span></button>
     </nav>
     <claude-share></claude-share>
     </div>
   </header>
+  <div class="stylebar" id="stylebar" role="tablist" aria-label="Stili dei disegni"></div>
   <main class="home-main">
     <section id="view-lib">
       <div id="install"></div>
-      <div id="today"></div>
-      <div class="chips" id="cats" role="group" aria-label="Categorie"></div>
-      <div class="grid" id="lib-grid"></div>
+      <div id="lib-body"></div>
     </section>
     <section id="view-mine" hidden>
       <p class="note" id="mine-note"></p>
-      <div class="grid" id="mine-grid"></div>
+      <div id="mine-grid"></div>
       <div id="bin"></div>
     </section>
     <footer class="foot" id="foot" hidden></footer>
@@ -90,12 +89,38 @@
 <script src="js/icons.js"></script>
 <script src="js/regions.js"></script>
 <script src="js/brushes.js"></script>
+<script src="js/fills.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/numeri.js"></script>
 <script src="js/artkit.js"></script>
+<script src="js/catalogo.js"></script>
+<script src="js/stili.js"></script>
 <script src="js/drawings-1.js"></script>
 <script src="js/drawings-2.js"></script>
 <script src="js/drawings-3.js"></script>
 <script src="js/drawings-4.js"></script>
+<!-- stili:inizio -->
+<script src="js/soggetti.js"></script>
+<script src="js/stili/botanica.js"></script>
+<script src="js/stili/realistico.js"></script>
+<script src="js/stili/artnouveau.js"></script>
+<script src="js/stili/bibbia.js"></script>
+<script src="js/stili/chibi.js"></script>
+<script src="js/stili/cozy.js"></script>
+<script src="js/stili/cute.js"></script>
+<script src="js/stili/fantasy.js"></script>
+<script src="js/stili/floreale.js"></script>
+<script src="js/stili/geometrici.js"></script>
+<script src="js/stili/grigi.js"></script>
+<script src="js/stili/kawaii.js"></script>
+<script src="js/stili/mandala.js"></script>
+<script src="js/stili/mosaico.js"></script>
+<script src="js/stili/natale.js"></script>
+<script src="js/stili/numeri.js"></script>
+<script src="js/stili/paesaggi.js"></script>
+<script src="js/stili/pasqua.js"></script>
+<script src="js/stili/popart.js"></script>
+<!-- stili:fine -->
 <script src="js/ui.js"></script>
 <script src="js/gallery.js"></script>
 <script src="js/install.js"></script>

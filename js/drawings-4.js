@@ -4,7 +4,6 @@
 (function () {
   'use strict';
   const ADC = window.ADC, A = ADC.Art, add = ADC.addDrawing, n = A.n, PI = Math.PI;
-  ADC.categories.push({ id: 'mandala', name: 'Mandala' });
 
   /* ---------- Mattoncini del mandala ---------- */
   const M = (A.mandala = {});
