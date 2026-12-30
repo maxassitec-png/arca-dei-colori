@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Arca dei Colori</title>
+<meta name="claude:search" content="Arca dei Colori è un'app per colorare e dipingere disegni cristiani su tablet con penna o dito: croce, colomba, arca di Noè, natività, storie della Bibbia, vetrate e rosoni. Si sceglie un disegno, si riempiono le zone con un tocco oppure si dipinge con pennelli che restano dentro i bordi, poi si salva l'immagine. Interfaccia blu notte con accenti dorati, simile a un libro da colorare digitale come Pigment.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e1830">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Arca dei Colori">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Marcellus&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div id="home" class="screen">
+  <header class="home-head">
+    <div class="brand">
+      <div class="emblem" id="emblem" aria-hidden="true"></div>
+      <div>
+        <h1>Arca dei Colori</h1>
+        <p>Colora e dipingi le storie della Bibbia</p>
+      </div>
+    </div>
+    <div class="head-right">
+    <nav class="tabs" aria-label="Sezioni">
+      <button class="tab on" id="tab-lib" type="button">Disegni</button>
+      <button class="tab" id="tab-mine" type="button">I miei lavori <span class="count" id="mine-count"></span></button>
+    </nav>
+    <claude-share></claude-share>
+    </div>
+  </header>
+  <main class="home-main">
+    <section id="view-lib">
+      <div id="install"></div>
+      <div id="today"></div>
+      <div class="chips" id="cats" role="group" aria-label="Categorie"></div>
+      <div class="grid" id="lib-grid"></div>
+    </section>
+    <section id="view-mine" hidden>
+      <p class="note" id="mine-note"></p>
+      <div class="grid" id="mine-grid"></div>
+      <div id="bin"></div>
+    </section>
+    <footer class="foot" id="foot" hidden></footer>
+  </main>
+  <input type="file" id="file-import" accept="image/*" hidden>
+</div>
+
+<div id="editor" class="screen" hidden>
+  <header class="topbar">
+    <button class="tb back" id="btn-back" type="button" aria-label="Torna alla galleria"><span class="ic" data-i="back"></span><span class="tb-text">Galleria</span></button>
+    <div class="doc">
+      <div class="doc-title" id="doc-title"></div>
+      <div class="doc-state" id="doc-state"></div>
+    </div>
+    <div class="tb-group">
+      <button class="tb" id="btn-undo" type="button" aria-label="Annulla" disabled><span class="ic" data-i="undo"></span></button>
+      <button class="tb" id="btn-redo" type="button" aria-label="Ripeti" disabled><span class="ic" data-i="redo"></span></button>
+      <button class="tb zoom" id="btn-fit" type="button" aria-label="Mostra tutto il disegno"><span class="ic" data-i="fit"></span><span class="tb-text" id="zoom-label">100%</span></button>
+      <button class="tb" id="btn-layers" type="button" aria-label="Livelli"><span class="ic" data-i="layers"></span></button>
+      <button class="tb" id="btn-export" type="button" aria-label="Salva immagine"><span class="ic" data-i="download"></span></button>
+      <button class="tb" id="btn-menu" type="button" aria-label="Menu"><span class="ic" data-i="more"></span></button>
+    </div>
+  </header>
+  <nav class="rail" id="rail" aria-label="Strumenti"></nav>
+  <div class="viewport" id="viewport"></div>
+  <div class="dock">
+    <div class="options" id="options"></div>
+    <div class="colorbar" id="colorbar"></div>
+  </div>
+  <div class="panel" id="panel" hidden></div>
+  <input type="file" id="file-layer" accept="image/*" hidden>
+</div>
+
+<div id="dialogs"></div>
+<div id="loader" hidden><div class="spin"></div><p id="loader-text">Preparo il disegno…</p></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="print-area"></div>
+
+<script src="js/util.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/regions.js"></script>
+<script src="js/brushes.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/artkit.js"></script>
+<script src="js/drawings-1.js"></script>
+<script src="js/drawings-2.js"></script>
+<script src="js/drawings-3.js"></script>
+<script src="js/drawings-4.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/gallery.js"></script>
+<script src="js/install.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

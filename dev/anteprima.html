@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Anteprima disegni</title>
+<style>
+  body { margin: 0; padding: 12px; background: #334; font: 13px system-ui; color: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(var(--cols, 4), 1fr); gap: 10px; }
+  figure { margin: 0; background: #fff; color: #111; }
+  figure img { display: block; width: 100%; }
+  figcaption { padding: 2px 6px; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script src="../js/util.js"></script>
+<script src="../js/artkit.js"></script>
+<script src="../js/drawings-1.js"></script>
+<script src="../js/drawings-2.js"></script>
+<script src="../js/drawings-3.js"></script>
+<script src="../js/drawings-4.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const only = q.get('id'), cat = q.get('cat');
+  const grid = document.getElementById('grid');
+  grid.style.setProperty('--cols', q.get('cols') || (only ? 1 : 4));
+  for (const d of ADC.catalog) {
+    if (only && !only.split(',').includes(d.id)) continue;
+    if (cat && d.cat !== cat) continue;
+    const fig = document.createElement('figure');
+    const img = new Image();
+    try { img.src = ADC.svgUrl(d.make()); } catch (e) { fig.textContent = d.id + ': ' + e.message; }
+    const cap = document.createElement('figcaption');
+    cap.textContent = d.id + ' — ' + d.title;
+    fig.append(img, cap);
+    grid.append(fig);
+  }
+</script>
+</body>
+</html>
